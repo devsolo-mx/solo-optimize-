@@ -62,7 +62,7 @@ public class SoloOptimization implements ClientModInitializer {
         public Profile profile = Profile.PVP;
         public int fpsLimit = 200;          // 260 = unlimited
         public int targetFps = 90;          // adaptive render distance target
-        public boolean adaptive = true;
+        public boolean adaptive = false;
         public boolean hud = true;
         public int baseRenderDistance = 6;  // adaptive never goes above this
 
@@ -139,6 +139,7 @@ public class SoloOptimization implements ClientModInitializer {
     public static final class Stats {
         private static final int N = 512;
         private static final long[] ring = new long[N];
+        private static final long[] scratch = new long[N];
         private static int pos, count;
         private static long last, lastCalc;
         public static volatile double fps, avg, low1, ms;
@@ -162,7 +163,7 @@ public class SoloOptimization implements ClientModInitializer {
         private static void calc() {
             int n = count;
             if (n < 10) return;
-            long[] copy = new long[n];
+            long[] copy = scratch;
             long sum = 0;
             for (int i = 0; i < n; i++) { copy[i] = ring[i]; sum += copy[i]; }
             avg = 1e9 / ((double) sum / n);
@@ -172,7 +173,7 @@ public class SoloOptimization implements ClientModInitializer {
             double rAvg = (double) rs / recent;
             fps = 1e9 / rAvg;
             ms = rAvg / 1e6;
-            Arrays.sort(copy);
+            Arrays.sort(copy, 0, n);
             int worst = Math.max(1, n / 100);
             long ws = 0;
             for (int i = 0; i < worst; i++) ws += copy[n - 1 - i];
@@ -211,28 +212,36 @@ public class SoloOptimization implements ClientModInitializer {
         });
     }
 
+    private String hudText = "";
+    private int hudWidth = 0;
+    private long hudBuilt = 0;
+
     private void drawHud(GuiGraphics g) {
         Minecraft mc = Minecraft.getInstance();
         if (!config.master || !config.hud || mc.options.hideGui) return;
-        Runtime rt = Runtime.getRuntime();
-        long usedMb = (rt.totalMemory() - rt.freeMemory()) / 1048576L;
-        String s = String.format("FPS %d | avg %d | 1%% %d | %.1fms | RAM %dMB | RD %d",
-            (int) Stats.fps, (int) Stats.avg, (int) Stats.low1, Stats.ms, usedMb,
-            mc.options.renderDistance().get());
-        int w = mc.font.width(s);
-        g.fill(2, 2, w + 8, 14, 0x90000000);
-        g.drawString(mc.font, s, 5, 4, 0xFF00E5FF);
+        long now = System.nanoTime();
+        if (now - hudBuilt > 500_000_000L || hudText.isEmpty()) {
+            hudBuilt = now;
+            Runtime rt = Runtime.getRuntime();
+            long usedMb = (rt.totalMemory() - rt.freeMemory()) / 1048576L;
+            hudText = String.format("FPS %d | avg %d | 1%% %d | %.1fms | RAM %dMB | RD %d",
+                (int) Stats.fps, (int) Stats.avg, (int) Stats.low1, Stats.ms, usedMb,
+                mc.options.renderDistance().get());
+            hudWidth = mc.font.width(hudText);
+        }
+        g.fill(2, 2, hudWidth + 8, 14, 0x90000000);
+        g.drawString(mc.font, hudText, 5, 4, 0xFF00E5FF);
     }
 
     /** Adaptive render distance: lowers RD when FPS is below target, raises it back when there is headroom. */
     private void adaptTick(Minecraft mc) {
         if (!config.master || !config.adaptive || mc.level == null || mc.screen != null) return;
         long now = System.nanoTime();
-        if (now - lastAdapt < 20_000_000_000L) return;          // max one change per 20s
+        if (now - lastAdapt < 60_000_000_000L) return;          // max one change per 60s
         if (Stats.count < 200 || now - Stats.last > 2_000_000_000L) return;
         int cur = mc.options.renderDistance().get();
         int next = cur;
-        if (Stats.avg < config.targetFps * 0.85 && cur > 4) next = cur - 1;
+        if (Stats.avg < config.targetFps * 0.7 && cur > 4) next = cur - 1;
         else if (Stats.avg > config.targetFps * 1.35 && cur < config.baseRenderDistance) next = cur + 1;
         if (next != cur) {
             mc.options.renderDistance().set(next);
