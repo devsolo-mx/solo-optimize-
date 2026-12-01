@@ -1,1 +1,19 @@
 
+{
+  "schemaVersion": 1,
+  "id": "solo_optimization",
+  "version": "${version}",
+  "name": "Solo Optimization",
+  "description": "Low-end mobile ke liye auto FPS settings. Sodium/Lithium ke saath compatible.",
+  "authors": ["Solo"],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["com.solo.optimization.SoloOptimization"]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "1.21.11",
+    "fabric-api": "*"
+  }
+}
